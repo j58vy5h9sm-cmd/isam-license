@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>صانع أكواد التفعيل</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:640px;margin:24px auto;padding:0 16px;line-height:1.6}
+input,button,textarea{font:inherit;width:100%;box-sizing:border-box;padding:10px;margin:4px 0 12px}
+input,textarea{direction:ltr}
+textarea{height:110px;font-family:monospace;font-size:13px}
+</style>
+<h2>صانع أكواد التفعيل</h2>
+<p>هاي الصفحة بتشتغل على جهازك فقط وما بتبعت أي بيانات. خليها عندك ولا ترفعها مع بياناتك.</p>
+<form id="f">
+<label>عنوان السيرفر<input id="url" placeholder="http://example.com:8080" required></label>
+<label>اسم المستخدم<input id="user" required autocomplete="off"></label>
+<label>كلمة المرور<input id="pass" type="password" required autocomplete="off"></label>
+<label>تاريخ الانتهاء (آخر يوم شغال)<input id="expiry" type="date" required></label>
+<button>اعمل كود</button>
+</form>
+<label>الكود اللي بتبعته لصاحبك<input id="code" readonly></label>
+<label>السطر اللي بتضيفه في license.txt<textarea id="line" readonly></textarea></label>
+<script>
+const enc = new TextEncoder();
+const b64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)));
+const value = id => document.getElementById(id).value;
+
+document.getElementById('f').addEventListener('submit', async event => {
+  event.preventDefault();
+  const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 32, no look-alikes
+  const code = [...crypto.getRandomValues(new Uint8Array(16))].map(n => letters[n % 32]).join('');
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const nonce = crypto.getRandomValues(new Uint8Array(12));
+  const base = await crypto.subtle.importKey('raw', enc.encode(code), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 200000},
+    base, {name: 'AES-GCM', length: 256}, false, ['encrypt']);
+  const secret = JSON.stringify({url: value('url').trim(), username: value('user').trim(), password: value('pass')});
+  const sealed = await crypto.subtle.encrypt({name: 'AES-GCM', iv: nonce}, key, enc.encode(secret));
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode('isam-id:' + code)));
+  const id = [...hash.slice(0, 8)].map(n => n.toString(16).padStart(2, '0')).join('');
+  document.getElementById('code').value = code.match(/.{4}/g).join('-');
+  document.getElementById('line').value = [id, value('expiry'), b64(salt), b64(nonce), b64(sealed)].join('|');
+});
+</script>
+</html>
